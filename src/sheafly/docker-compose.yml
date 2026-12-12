@@ -1,0 +1,216 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Sheafly 3.1.0 is a self-hosted
+    # Notion-style notes app with
+    # nested pages, full-text search,
+    # offline editing and sync
+    # between your devices, packaged
+    # unmodified from the upstream
+    # author's Docker Hub image
+    # alexswensen/sheafly:3.1.0,
+    # version-pinned for amd64 and
+    # arm64 (verified from the Docker
+    # Hub API), not latest. One
+    # container with SQLite; no
+    # external database is needed.
+    # Licence: Apache-2.0 (upstream
+    # LICENSE bundled verbatim as
+    # upstream-LICENSE.txt); Sheafly
+    # is a project of Alex Swensen.
+    image: alexswensen/sheafly:3.1.0
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # One mount: the app data folder
+    # is /data in the container. It
+    # holds notes.db (the SQLite
+    # database), secret.key (the
+    # generated auth signing key,
+    # mode 600), the local TLS
+    # certificate files tls-ca.crt,
+    # tls-ca.key (mode 600), tls.crt
+    # and tls.key (mode 600), and
+    # TLS_HOST.txt (see below).
+    # Privacy: deleting the app data
+    # folder deletes the notes, keys
+    # and certificates together.
+    # Back up the whole folder and
+    # keep copies private: anyone
+    # who can read tls-ca.key can
+    # issue certificates your
+    # devices trust, and secret.key
+    # signs login sessions. Never
+    # share tls-ca.key; only
+    # tls-ca.crt is copied to
+    # devices.
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/data
+    # Web UI: https://<NAS>:18657/
+    # (3000 inside the container).
+    # No other port is published.
+    # Sheafly serves HTTPS only,
+    # with a certificate from a
+    # local CA it generates on first
+    # start, because sign-in, sync
+    # and the installable web app
+    # need a secure browser
+    # context. Setup, verified
+    # live: after installing, stop
+    # the app, edit data/TLS_HOST.txt
+    # in the app data folder so its
+    # address line is the NAS LAN IP
+    # address or hostname you will
+    # open Sheafly at (for example
+    # 192.168.1.50), then start the
+    # app again so the certificate
+    # is reissued for that address.
+    # Copy only data/tls-ca.crt to
+    # each device and install it as
+    # a trusted root certificate in
+    # that device's certificate
+    # settings (iOS also needs full
+    # trust enabled for the root;
+    # some browsers have their own
+    # trust store). Then open
+    # https://<that address>:18657/.
+    # Clicking past a certificate
+    # warning is not enough:
+    # upstream requires the browser
+    # to recognise the connection as
+    # secure. If the NAS address
+    # changes later, update
+    # TLS_HOST.txt and restart; the
+    # same CA reissues the
+    # certificate, so devices do not
+    # need the trust step again, but
+    # sync unsaved notes at the old
+    # address first because browser
+    # storage is tied to the exact
+    # address. Do not publish port
+    # 18657 directly to the
+    # internet; keep it on your LAN.
+    # Authentication, verified
+    # live: there is no fixed or
+    # demo account, and open sign-up
+    # is turned off below
+    # (ALLOW_SIGNUP=false). The
+    # first account can still be
+    # created, so create yours as
+    # soon as setup above is done,
+    # before anyone else on your
+    # network does; after that, new
+    # sign-ups are refused (403,
+    # verified live).
+    ports:
+      - "18657:3000"
+    # No secret is written in this
+    # file. On first start Sheafly
+    # generates secret.key and the
+    # TLS CA and certificate itself
+    # in the app data folder (key
+    # files mode 600, verified
+    # live; never printed to the
+    # container log). HTTPS_ENABLED
+    # stays true and TRUST_PROXY
+    # false: this package uses the
+    # built-in HTTPS, not a reverse
+    # proxy. TLS_HOST is set by the
+    # entrypoint below from
+    # data/TLS_HOST.txt, because the
+    # NAS address cannot be known
+    # when the package is built.
+    # Third-party API disclosure:
+    # as packaged, Sheafly sends
+    # nothing to any third-party
+    # service. Notes sync only
+    # between your devices and this
+    # server on your NAS; there is
+    # no telemetry, analytics or
+    # version check (server source
+    # and startup log checked).
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - PORT=3000
+      - DATA_DIR=/data
+      - HTTPS_ENABLED=true
+      - ALLOW_SIGNUP=false
+      - TRUST_PROXY=false
+      - PUID=1000
+      - PGID=1000
+    # user: "0:0" is DELIBERATE and
+    # only for startup: the wrapper
+    # below creates data/TLS_HOST.txt
+    # if missing, and the upstream
+    # entrypoint must start as root
+    # to give /data to the app user
+    # (uid 1000) before it drops
+    # privileges with su-exec and
+    # runs Sheafly itself as
+    # 1000:1000, not root (upstream
+    # entrypoint verified). No
+    # privileged mode, no extra
+    # capabilities and no docker
+    # socket are needed.
+    user: "0:0"
+    # Wrapper: create the editable
+    # data/TLS_HOST.txt template on
+    # first start, read the address
+    # line from it (comment lines
+    # starting with # are ignored;
+    # an empty or invalid value
+    # falls back to localhost so
+    # the app still starts), export
+    # it as TLS_HOST, then exec the
+    # image's own entrypoint and
+    # server command unchanged.
+    # Verified live: with
+    # TLS_HOST.txt set to a LAN IP,
+    # the reissued certificate
+    # covers that IP and a request
+    # trusting only tls-ca.crt
+    # succeeds.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        mkdir -p /data
+        if [ ! -f /data/TLS_HOST.txt ]; then
+          printf '%s\n' '# Put the NAS LAN IP address or hostname you open Sheafly at on the next line, then restart the app. Example: 192.168.1.50' 'localhost' > /data/TLS_HOST.txt
+          chmod 644 /data/TLS_HOST.txt
+          chown 1000:1000 /data/TLS_HOST.txt 2>/dev/null || true
+        fi
+        host=$$(grep -v '^#' /data/TLS_HOST.txt | head -n 1 | tr -d ' \r')
+        case "$$host" in
+          ''|*[!A-Za-z0-9.-]*|.*|*.|*..*|-*|*-) host=localhost ;;
+        esac
+        export TLS_HOST="$$host"
+        exec notes-entrypoint node --disable-warning=ExperimentalWarning src/index.ts
+    # Healthcheck: the upstream
+    # probe from the image
+    # Dockerfile, using the node
+    # already in the image. It
+    # talks HTTPS to 127.0.0.1
+    # inside the container and
+    # verifies against the
+    # generated local CA in
+    # /data/tls-ca.crt, so no
+    # certificate check is skipped
+    # (verified live: status 200;
+    # the probe logic was run from
+    # the host against the running
+    # container because exec into
+    # the test container is not
+    # available on the test stack).
+    healthcheck:
+      test: ["CMD", "node", "-e", "const tls = process.env.HTTPS_ENABLED !== 'false'; const client = require(tls ? 'node:https' : 'node:http'); const options = { hostname: '127.0.0.1', port: process.env.PORT, path: '/api/health', ...(tls ? { ca: require('node:fs').readFileSync(require('node:path').join(process.env.DATA_DIR ?? 'data', 'tls-ca.crt')) } : {}) }; client.get(options, res => { res.resume(); if (res.statusCode !== 200) process.exitCode = 1; }).on('error', () => { process.exitCode = 1; });"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+x-app-meta:
+  web:
+    port: 18657
+    protocol: https
