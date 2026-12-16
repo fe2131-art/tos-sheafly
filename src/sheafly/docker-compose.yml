@@ -138,21 +138,14 @@ services:
       - TRUST_PROXY=false
       - PUID=1000
       - PGID=1000
-    # user: "0:0" is DELIBERATE and
-    # only for startup: the wrapper
-    # below creates data/TLS_HOST.txt
-    # if missing, and the upstream
-    # entrypoint must start as root
-    # to give /data to the app user
-    # (uid 1000) before it drops
-    # privileges with su-exec and
-    # runs Sheafly itself as
-    # 1000:1000, not root (upstream
-    # entrypoint verified). No
-    # privileged mode, no extra
-    # capabilities and no docker
-    # socket are needed.
-    user: "0:0"
+    # Non-root: the container runs as uid 1000. The wrapper
+    # below creates data/TLS_HOST.txt if missing, and the
+    # upstream entrypoint only chowns /data and drops
+    # privileges when started as root; started as 1000 it
+    # runs Sheafly directly as 1000:1000 (upstream
+    # entrypoint verified). No privileged mode, no extra
+    # capabilities and no docker socket are needed.
+    user: "1000:1000"
     # Wrapper: create the editable
     # data/TLS_HOST.txt template on
     # first start, read the address
